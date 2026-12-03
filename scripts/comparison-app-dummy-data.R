@@ -1,5 +1,7 @@
+set.seed(123)
+
 var_df <-  rep(sample(c("AMG1608", "CCMED-WCMED", "EMMA")), times = 2)
-var_rater <- rep(sample(c("foo", "bar", "foobar")), each = 2)
+var_rater <- rep(sample(c("foo", "bar", "baz")), each = 2)
 var_prompts <- read.csv("etc/test-df.csv")$prompt
 var_session <- replicate(6, paste0(sample(0:9), collapse = ""))
 var_timestamp <- sample(seq(as.Date('1999/01/01'), as.Date('2000/01/01'), by="day"), 6)

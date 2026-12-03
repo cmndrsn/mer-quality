@@ -154,7 +154,6 @@ server <- function(input, output) {
 
 ui <- bslib::page_fluid(
   title = "Independent review",
-  verbatimTextOutput(app_title),
   verbatimTextOutput("selection_box"),
   theme = bslib::bs_theme(preset = "journal"),
   bslib::input_dark_mode(),
