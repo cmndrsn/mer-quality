@@ -3,6 +3,7 @@
 library(ez)
 library(dplyr)
 library(tidyr)
+library(ggplot2)
 
 # Read-in -----------------------------------------------------------------
 
@@ -41,13 +42,110 @@ df <- df |>
 
 # visualize response count by rater and dataset
 
-ezDesign(df, dataset, rater)
+# ezDesign(df, dataset, rater)
 
 # convert to wide format
 
 df_wide <- df |>
   select(-c(session_id, timestamp)) |>
-tidyr::pivot_wider(
-  names_from = rater,
-  values_from = c(rating, response)
-) 
+  tidyr::pivot_wider(
+    names_from = rater,
+    values_from = c(rating, response)
+  ) 
+
+server <- function(input, output) {
+  
+  
+  rv_data <- reactiveVal(NULL)
+  
+  showModal(modalDialog(
+    title = "Welcome",
+    textInput("user_name", "Enter your codename:"),
+    selectInput(
+      "dataset",
+      "Dataset:",
+      choices = c("Select a dataset..." = "", unique(as.character(df_wide$dataset)))
+    ),
+    footer = actionButton("submit_btn", "Continue"),
+    easyClose = FALSE
+  ))
+  
+  observeEvent(input$submit_btn, {
+    req(trimws(input$user_name) != "", input$dataset != "")
+    removeModal()
+  })
+  output$selection_box <- renderText({
+    req(input$submit_btn)
+    paste("Codename:", input$user_name, "| Dataset:", input$dataset)
+  })
+  
+  
+  submitted_name <- eventReactive(input$submit_btn, {
+    req(trimws(input$user_name) != "")
+    return(input$user_name)
+  })
+  
+  # Filter data based on selections
+  output$table <- DT::renderDT({
+    req(input$submit_btn)
+    isolate({
+      data <- as.data.frame(df_wide)
+      if (!is.null(input$user_name) && nzchar(input$user_name)) {
+        names(data) <- stringr::str_replace(
+          names(data),
+          pattern = stringr::fixed(input$user_name),
+          replacement = "You"
+        )
+      }
+      others <- na.omit(unique(stringr::str_extract(names(data), "(?<=_)(?!You$).+")))
+      others <- others[others != "number"]
+      data <- data[data$dataset == input$dataset,] |>
+        select("prompt", starts_with("rating"), starts_with("response")) |>
+        janitor::remove_empty(which = "cols")
+      
+      names(data) <- stringr::str_remove_all(names(data), "response_")
+      names(data) <- stringr::str_remove_all(names(data), "rating_")
+      
+      for (i in seq_along(sample(others))) {
+        names(data) <- stringr::str_replace(names(data), others[i], paste("Rater", as.character(i)))
+      }
+      
+      rv_data(data)
+      
+      DT::datatable(
+        data, 
+        editable = TRUE,
+        rownames = FALSE
+      )
+    })
+  }, server = FALSE)
+  
+  observeEvent(input$table_cell_edit, {
+    info <- input$table_cell_edit
+    data <- rv_data()
+    data[info$row, info$col + 1] <- DT::coerceValue(info$value, data[info$row, info$col + 1])
+    rv_data(data)
+  })
+  
+  output$download_data <- downloadHandler(
+    filename = function() {
+      paste0(input$user_name, "-", input$dataset, "-REV-", Sys.time(), ".csv")
+    },
+    content = function(file) {
+      write.csv(rv_data(), file, row.names = FALSE)
+    }
+  )
+  
+}
+
+ui <- bslib::page_fluid(
+  title = "Independent review",
+  verbatimTextOutput("selection_box"),
+  theme = bslib::bs_theme(preset = "journal"),
+  bslib::input_dark_mode(),
+  downloadButton("download_data", "Download CSV"),
+  DT::dataTableOutput("table")
+)
+
+
+shinyApp(ui = ui, server = server)
