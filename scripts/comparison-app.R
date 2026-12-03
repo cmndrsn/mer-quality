@@ -4,12 +4,20 @@ library(ez)
 library(dplyr)
 library(tidyr)
 library(ggplot2)
+library(shiny)
 
 # Read-in -----------------------------------------------------------------
 
+# note: when path is NULL, the app uses synthetic dummy data generated in scripts/comparison-app-dummy-data.R
+# to demonstrate shiny functionality. The dummy code names which can be used are foo, bar, foobar. 
+
+path_to_data <- NULL
+
+if(!is.null(path_to_data)) {
+  app_title <- "Independent Review"
 # list csvs in folder
 
-file_c <- list.files(pattern = "*.csv")
+file_c <- list.files(path_to_data, pattern = "*.csv")
 
 # remove files without rater ids
 
@@ -19,9 +27,9 @@ file_c <- file_c[!blank_files]
 
 # select files greater than 10kB 
 
-file_c <- file_c[file.info(file_c)$size > 9999]
+file_c <- file_c[file.info(paste0(path_to_data, "/", file_c))$size > 9999]
 
-file_l <- lapply(file_c, read.csv)
+file_l <- lapply(paste0(path_to_data, "/", file_c), read.csv)
 
 # bind files into data frame
 
@@ -43,6 +51,12 @@ df <- df |>
 # visualize response count by rater and dataset
 
 # ezDesign(df, dataset, rater)
+} else {
+  app_title <- "DEMO"
+  # run as demo if no file path present
+  source("scripts/comparison-app-dummy-data.R")
+  df <- df_demo
+}
 
 # convert to wide format
 
@@ -76,7 +90,7 @@ server <- function(input, output) {
   })
   output$selection_box <- renderText({
     req(input$submit_btn)
-    paste("Codename:", input$user_name, "| Dataset:", input$dataset)
+    paste("Codename:", input$user_name, "| Dataset:", input$dataset, "| ", app_title)
   })
   
   
@@ -140,6 +154,7 @@ server <- function(input, output) {
 
 ui <- bslib::page_fluid(
   title = "Independent review",
+  verbatimTextOutput(app_title),
   verbatimTextOutput("selection_box"),
   theme = bslib::bs_theme(preset = "journal"),
   bslib::input_dark_mode(),
