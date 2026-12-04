@@ -15,7 +15,8 @@ df_demo <- tibble::tibble(
   prompt_number = rep(1:length(var_prompts), times = length(unique(var_session))),
   prompt = rep(var_prompts, times = 6),
   rating = var_rating,
-  response = stringi::stri_rand_lipsum(6*length(var_prompts)),
+  response = stringi::stri_rand_lipsum(6*length(var_prompts)) |> 
+    stringr::str_extract("^.*?[.!?](?=\\s|$)"),
   timestamp = rep(var_timestamp, each = length(var_prompts))
 )
 
