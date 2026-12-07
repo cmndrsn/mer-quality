@@ -65,7 +65,17 @@ df_wide <- df |>
   tidyr::pivot_wider(
     names_from = rater,
     values_from = c(rating, response)
-  ) 
+  )
+
+# arrange presentation of questions by by rating standard deviations
+
+df_wide <- df_wide |>
+  rowwise() |>
+  mutate(
+    q_sd = sd(c_across(starts_with("rating_")), na.rm = TRUE)
+  ) |>
+  ungroup() |>
+  arrange(desc(q_sd))
 
 server <- function(input, output) {
   
@@ -115,6 +125,7 @@ server <- function(input, output) {
       others <- others[others != "number"]
       data <- data[data$dataset == input$dataset,] |>
         select("prompt", starts_with("rating"), starts_with("response")) |>
+        select("prompt", contains("You"), everything()) |>
         janitor::remove_empty(which = "cols")
       
       names(data) <- stringr::str_remove_all(names(data), "response_")
@@ -124,11 +135,19 @@ server <- function(input, output) {
         names(data) <- stringr::str_replace(names(data), others[i], paste("Rater", as.character(i)))
       }
       
+      uneditable <- seq(colnames(data)) -1
+      if("You" %in% colnames(data)) uneditable <- uneditable[-c(2,3)]
+      
       rv_data(data)
       
       DT::datatable(
         data, 
-        editable = TRUE,
+        editable = list(
+          target = "all",
+          disable = list(
+            columns = uneditable
+          )
+        ),
         rownames = FALSE
       )
     })
