@@ -78,8 +78,6 @@ df_wide <- df_wide |>
   arrange(desc(q_sd))
 
 server <- function(input, output) {
-  
-  
   rv_data <- reactiveVal(NULL)
   
   showModal(modalDialog(
@@ -95,59 +93,44 @@ server <- function(input, output) {
   ))
   
   observeEvent(input$submit_btn, {
-    req(trimws(input$user_name) != "", input$dataset != "")
+    req(nzchar(trimws(input$user_name)), nzchar(input$dataset))
     removeModal()
   })
+  
   output$selection_box <- renderText({
     req(input$submit_btn)
     paste("Codename:", input$user_name, "| Dataset:", input$dataset, "| ", app_title)
   })
   
-  
-  submitted_name <- eventReactive(input$submit_btn, {
-    req(trimws(input$user_name) != "")
-    return(input$user_name)
-  })
-  
-  # Filter data based on selections
   output$table <- DT::renderDT({
     req(input$submit_btn)
     isolate({
-      data <- as.data.frame(df_wide)
-      if (!is.null(input$user_name) && nzchar(input$user_name)) {
-        names(data) <- stringr::str_replace(
-          names(data),
-          pattern = stringr::fixed(input$user_name),
-          replacement = "You"
-        )
+      df <- as.data.frame(df_wide)
+      if (nzchar(input$user_name)) {
+        names(df) <- stringr::str_replace(names(df), stringr::fixed(input$user_name), "You")
       }
-      others <- na.omit(unique(stringr::str_extract(names(data), "(?<=_)(?!You$).+")))
-      others <- others[others != "number"]
-      data <- data[data$dataset == input$dataset,] |>
-        select("prompt", starts_with("rating"), starts_with("response")) |>
-        select("prompt", contains("You"), everything()) |>
+      
+      others <- setdiff(
+        na.omit(unique(stringr::str_extract(names(df), "(?<=_)(?!You$).+"))),
+        "number"
+      )
+      
+      df <- df[df$dataset == input$dataset, , drop = FALSE] |>
+        dplyr::select("prompt", dplyr::starts_with("rating"), dplyr::starts_with("response")) |>
+        dplyr::select("prompt", dplyr::contains("You"), dplyr::everything()) |>
         janitor::remove_empty(which = "cols")
       
-      names(data) <- stringr::str_remove_all(names(data), "response_")
-      names(data) <- stringr::str_remove_all(names(data), "rating_")
-      
-      for (i in seq_along(sample(others))) {
-        names(data) <- stringr::str_replace(names(data), others[i], paste("Rater", as.character(i)))
+      names(df) <- stringr::str_remove_all(names(df), "^(response_|rating_)")
+      for (i in seq_along(others)) {
+        names(df) <- stringr::str_replace(names(df), stringr::fixed(others[i]), paste("Rater", i))
       }
       
-      uneditable <- seq(colnames(data)) -1
-      if("You" %in% colnames(data)) uneditable <- uneditable[-c(2,3)]
-      
-      rv_data(data)
+      uneditable <- setdiff(seq_along(df) - 1L, if ("You" %in% names(df)) c(1L, 2L) else integer())
+      rv_data(df)
       
       DT::datatable(
-        data, 
-        editable = list(
-          target = "all",
-          disable = list(
-            columns = uneditable
-          )
-        ),
+        df,
+        editable = list(target = "all", disable = list(columns = uneditable)),
         rownames = FALSE
       )
     })
@@ -155,28 +138,43 @@ server <- function(input, output) {
   
   observeEvent(input$table_cell_edit, {
     info <- input$table_cell_edit
-    data <- rv_data()
-    data[info$row, info$col + 1] <- DT::coerceValue(info$value, data[info$row, info$col + 1])
-    rv_data(data)
+    df <- rv_data()
+    req(df, nrow(df) > 0, ncol(df) > 0)
+    
+    updated <- tryCatch(
+      DT::editData(df, info, rownames = FALSE),
+      error = function(e) {
+        row <- info$row[1]
+        col <- info$col[1] + 1L
+        if (!is.na(row) && !is.na(col) && row >= 1L && row <= nrow(df) && col >= 1L && col <= ncol(df)) {
+          df[[col]][row] <- as.character(info$value[1])
+        }
+        df
+      }
+    )
+    
+    rv_data(updated)
   })
   
   output$download_data <- downloadHandler(
     filename = function() {
-      paste0(input$user_name, "-", input$dataset, "-REV-", Sys.time(), ".csv")
+      paste0(input$user_name, "-", input$dataset, "-REV-", format(Sys.time(), "%Y%m%d_%H%M%S"), ".csv")
     },
     content = function(file) {
+      req(rv_data())
       write.csv(rv_data(), file, row.names = FALSE)
     }
   )
-  
 }
 
 ui <- bslib::page_fluid(
   title = "Independent review",
+  verbatimTextOutput(app_title),
   verbatimTextOutput("selection_box"),
   theme = bslib::bs_theme(preset = "journal"),
   bslib::input_dark_mode(),
   downloadButton("download_data", "Download CSV"),
+  p("You can make changes to your responses by double-clicking on a cell. To save changes press CTRL/CMD + ENTER."),
   DT::dataTableOutput("table")
 )
 
